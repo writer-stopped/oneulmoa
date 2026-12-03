@@ -1,10 +1,16 @@
 <!DOCTYPE html>
+<!--
+  오늘모아 · 매일 한 장 사진 타임랩스
+  © 2026 오늘모아 (writer-stopped). All rights reserved.
+  이 코드와 디자인, 아이콘, '오늘모아' 이름은 허락 없이 복제·수정·재배포하거나 앱으로 출시할 수 없습니다.
+-->
 <html lang="ko">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>오늘모아 · 매일 한 장 사진 타임랩스</title>
 <meta name="description" content="사육장, 화분, 반려동물 사진을 매일 한 장씩 모아 1주~1년 타임랩스 영상으로 만들어 주는 무료 웹앱. 사진은 내 기기에만 저장됩니다.">
+<meta name="copyright" content="© 2026 오늘모아 (writer-stopped). All rights reserved.">
 <meta name="theme-color" content="#f7f5f3" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#121010" media="(prefers-color-scheme: dark)">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -161,6 +167,7 @@ video.result{width:100%;border-radius:14px;background:#000;display:block;margin:
 .busy-title{font-weight:700;font-size:17px}
 .busy-sub{color:var(--sub);font-size:14px;margin-top:4px}
 .busy canvas{display:block;width:auto;height:auto;max-width:min(300px,78vw);max-height:44vh;border-radius:12px;background:#000;margin-bottom:20px;box-shadow:0 8px 30px rgba(0,0,0,.25)}
+.foot{text-align:center;color:var(--faint);font-size:12px;line-height:1.6;margin-top:36px}
 .hidden{display:none!important}
 </style>
 </head>
@@ -477,6 +484,12 @@ async function render() {
 const go = hash => { if (location.hash === hash) render(); else location.hash = hash; };
 window.addEventListener('hashchange', render);
 
+/* ---------- 하단 저작권 표시 ---------- */
+const APP_VERSION = 'v1.3';
+function footer() {
+  return h('div', { class: 'foot' }, `오늘모아 ${APP_VERSION}`, h('br'), '© 2026 오늘모아 (writer-stopped). All rights reserved.');
+}
+
 /* ---------- 홈 ---------- */
 async function viewHome() {
   const encs = (await DB.all('enclosures')).sort((a, b) => a.createdAt - b.createdAt);
@@ -515,7 +528,8 @@ async function viewHome() {
     cards.length ? cards : h('div', { class: 'card empty' }, h('b', { style: 'color:var(--text)' }, '첫 기록을 만들어 보세요.'), h('br'),
       '사육장, 화분, 반려동물처럼 매일 남기고 싶은 대상의 이름만 정하면 바로 시작할 수 있어요.'),
     h('div', { style: 'margin-top:12px' }, h('button', { class: 'btn primary', onclick: addEnclosure }, ic('plus'), '새 기록 추가')),
-    cards.length ? h('p', { class: 'hint', style: 'text-align:center' }, '기록 이름은 기록을 연 뒤 맨 위 제목을 누르면 바꿀 수 있어요.') : null
+    cards.length ? h('p', { class: 'hint', style: 'text-align:center' }, '기록 이름은 기록을 연 뒤 맨 위 제목을 누르면 바꿀 수 있어요.') : null,
+    footer()
   );
 }
 async function addEnclosure() {
@@ -1303,7 +1317,7 @@ function viewGuide() {
         h('li', null, '저장할 때 사진을 새로 그려서, 사진 속 위치(GPS) 같은 정보가 지워져요.'),
         h('li', null, '회원가입, 광고, 분석 도구가 없어요.'),
         h('li', null, '대신 폰을 바꾸거나 앱 데이터가 지워지면 사진도 사라지니, 한 달에 한 번 백업해 주세요.'))),
-    h('p', { style: 'text-align:center;color:var(--sub);font-size:12px;margin-top:28px' }, '오늘모아 v1.2')
+    footer()
   );
 }
 

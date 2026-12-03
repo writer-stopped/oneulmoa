@@ -56,3 +56,14 @@ PC로 하면 15분 정도 걸려요. 아이폰만으로도 할 수 있어요.
 - 촬영 알림은 앱이 직접 보내지 못해요. 앱 안 "사용 안내"에 미리 알림 앱으로 매일 알림 받는 법이 있어요.
 - 폰을 바꾸거나 앱 데이터가 지워지면 사진도 사라져요. 앱 안 백업 기능으로 한 달에 한 번 백업 파일을 저장해 두세요.
 - 이전 이름(테라로그) 시절에 만든 백업 파일도 그대로 복원할 수 있어요.
+
+## 저작권
+
+© 2026 오늘모아 (writer-stopped). All rights reserved.
+
+- 이 저장소의 코드, 화면 디자인, 아이콘, 그리고 '오늘모아'라는 이름에 대한 권리는 writer-stopped에게 있습니다.
+- 이 저장소에는 오픈소스 라이선스가 없습니다. 허락 없이 복제, 수정, 재배포하거나 앱 스토어 등에 앱으로 출시하는 것을 금지합니다.
+- 웹사이트(https://writer-stopped.github.io/oneulmoa/)를 개인적으로 사용하는 것은 자유롭게 하실 수 있습니다.
+- 사용 허락이나 문의가 필요하면 이 저장소의 Issues로 연락해 주세요.
+
+This repository is not open source. No license is granted to copy, modify, redistribute, or publish this code, design, icons, or the name "오늘모아" as an app without written permission.
