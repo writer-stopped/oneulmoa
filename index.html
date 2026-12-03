@@ -48,6 +48,7 @@ html,body{margin:0;background:var(--bg);color:var(--text);
 button,input,select{font:inherit;color:inherit}
 button{cursor:pointer}
 button:focus-visible,a:focus-visible,input:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+textarea:focus{outline:none;border-color:var(--accent)!important;box-shadow:0 0 0 3px var(--accent-soft)}
 a{color:var(--accent-text);font-weight:600}
 .ic{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
 .wrap{max-width:640px;margin:0 auto;padding:calc(var(--safe-t) + 16px) 18px calc(var(--safe-b) + 44px)}
@@ -168,6 +169,17 @@ video.result{width:100%;border-radius:14px;background:#000;display:block;margin:
 .busy-sub{color:var(--sub);font-size:14px;margin-top:4px}
 .busy canvas{display:block;width:auto;height:auto;max-width:min(300px,78vw);max-height:44vh;border-radius:12px;background:#000;margin-bottom:20px;box-shadow:0 8px 30px rgba(0,0,0,.25)}
 .foot{text-align:center;color:var(--faint);font-size:12px;line-height:1.6;margin-top:36px}
+.field textarea{width:100%;min-height:80px;padding:12px;border-radius:12px;border:1px solid var(--line);background:var(--bg);font:inherit;font-size:16px;line-height:1.5;resize:vertical;color:var(--text)}
+.memo-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.memo-chip{min-height:34px;padding:5px 12px;border-radius:99px;border:1px solid var(--line);background:var(--panel);font-size:13px;font-weight:600;color:var(--sub)}
+.memo-chip:active{background:var(--accent-soft);color:var(--accent-text)}
+.tile .memo-dot{position:absolute;top:6px;right:6px;width:24px;height:24px;border-radius:50%;background:rgba(0,0,0,.55);color:#fff;display:grid;place-items:center}
+.tile .memo-dot .ic{width:14px;height:14px}
+.saved-head{display:flex;gap:12px;align-items:center;margin-bottom:6px}
+.saved-head img{width:64px;height:64px;border-radius:12px;object-fit:cover;flex:none;background:var(--panel2)}
+.saved-head h3{margin:0 0 2px}
+.check-row{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--sub);margin:12px 2px 0}
+.check-row input{width:18px;height:18px;accent-color:var(--accent)}
 .hidden{display:none!important}
 </style>
 </head>
@@ -218,7 +230,8 @@ const ICONS = {
   leaf: '<path d="M5 19c0-8.5 5.5-14 14-14 0 8.5-5.5 14-14 14z"/><path d="m5 19 8-8"/>',
   edit: '<path d="M4.5 19.5h4l10-10-4-4-10 10z"/><path d="m13 7 4 4"/>',
   next: '<path d="m9.5 5.5 6.5 6.5-6.5 6.5"/>',
-  trash: '<path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l1 12.5h9l1-12.5"/>'
+  trash: '<path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l1 12.5h9l1-12.5"/>',
+  note: '<path d="M6 4.5h8.5L18 8v11.5H6z"/><path d="M9 11.5h6M9 15h4"/>'
 };
 function ic(name) {
   const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -444,16 +457,22 @@ async function exifDate(file) {
 }
 
 /* ---------- 사진 저장 ---------- */
-async function savePhoto(encId, processed, date, { askReplace = true } = {}) {
+let lastSavedId = null;
+async function savePhoto(encId, processed, date, { askReplace = true, memo = '' } = {}) {
   const existing = (await DB.photos(encId)).filter(p => p.date === date);
   if (existing.length) {
     if (!askReplace) return 'skipped';
     if (!(await askConfirm({ title: `${dotDate(date)} 사진이 이미 있어요`, message: '새 사진으로 바꿀까요? 기존 사진은 지워져요.', okText: '바꾸기' }))) return 'cancel';
   }
+  const id = uid();
+  const rec = { id, encId, date, savedAt: Date.now(), w: processed.w, h: processed.h, blob: processed.blob, thumb: processed.thumb };
+  if (memo) rec.memo = memo;
+  else { const old = existing.find(p => p.memo); if (old) rec.memo = old.memo; }   // 같은 날 다시 찍어도 메모는 유지
   await DB.write('photos', s => {
     existing.forEach(p => s.delete(p.id));
-    s.put({ id: uid(), encId, date, savedAt: Date.now(), w: processed.w, h: processed.h, blob: processed.blob, thumb: processed.thumb });
+    s.put(rec);
   });
+  lastSavedId = id;
   askPersist();
   return 'saved';
 }
@@ -484,8 +503,72 @@ async function render() {
 const go = hash => { if (location.hash === hash) render(); else location.hash = hash; };
 window.addEventListener('hashchange', render);
 
+/* ---------- 메모 ---------- */
+const MEMO_MAX = 200;
+function memoField(value = '', recent = []) {
+  const ta = h('textarea', { maxlength: MEMO_MAX, rows: 3, 'aria-label': '메모', placeholder: '예: 탈피 시작, 레이아웃 바꿈, 새 잎이 났어요' });
+  ta.value = value || '';
+  const count = h('span', { class: 'count' }, `${ta.value.length}/${MEMO_MAX}`);
+  const sync = () => { count.textContent = `${ta.value.length}/${MEMO_MAX}`; };
+  ta.addEventListener('input', sync);
+  const chips = recent.length ? h('div', { class: 'memo-chips' }, recent.map(t => h('button', {
+    type: 'button', class: 'memo-chip', onclick: () => {
+      const cur = ta.value.trim();
+      ta.value = (cur ? `${cur}, ${t}` : t).slice(0, MEMO_MAX);
+      sync(); ta.focus();
+    }
+  }, t))) : null;
+  const el = h('div', { class: 'field' }, h('span', null, '메모 (선택)', count), ta, chips);
+  return { el, get: () => ta.value.trim().slice(0, MEMO_MAX), set: v => { ta.value = v || ''; sync(); } };
+}
+/* 최근에 쓴 짧은 메모 조각을 빠른 입력 버튼으로 */
+function recentMemos(ps) {
+  const out = [];
+  for (const p of [...ps].sort((a, b) => b.date < a.date ? -1 : 1)) {
+    if (!p.memo) continue;
+    for (const part of p.memo.split(/[,\n]/)) {
+      const t = part.trim();
+      if (t && t.length <= 15 && !out.includes(t)) out.push(t);
+      if (out.length >= 6) return out;
+    }
+  }
+  return out;
+}
+async function shouldAskMemo() { return (await DB.meta('askMemo')) !== false; }
+/* 촬영 직후 메모 창 */
+async function askMemoAfterSave(enc, id) {
+  const p = await DB.get('photos', id);
+  if (!p) return;
+  const mf = memoField(p.memo || '', recentMemos(await DB.photos(enc.id)));
+  const askBox = h('input', { type: 'checkbox', checked: true });
+  const s = sheet(
+    h('div', { class: 'saved-head' },
+      h('img', { src: urlOf(p.thumb), alt: '' }),
+      h('div', null, h('h3', null, '오늘 사진을 저장했어요'), h('div', { class: 'hint', style: 'margin:0' }, `${dotDate(p.date)} · 남길 말이 있으면 적어 두세요`))),
+    mf.el,
+    h('div', { class: 'row' },
+      h('button', { class: 'btn', onclick: () => s.close() }, '건너뛰기'),
+      h('button', { class: 'btn primary', onclick: async () => {
+        const m = mf.get();
+        const changed = m !== (p.memo || '');
+        if (changed) {
+          const next = { ...p };
+          if (m) next.memo = m; else delete next.memo;
+          await DB.put('photos', next);
+          toast(m ? '메모를 저장했어요' : '메모를 지웠어요');
+        }
+        s.close();
+        if (changed) render();
+      } }, '메모 저장')),
+    h('label', { class: 'check-row' }, askBox, '촬영할 때마다 이 메모 창 띄우기')
+  );
+  s.onClose.push(() => {
+    if (!askBox.checked) { DB.setMeta('askMemo', false).catch(() => {}); toast('메모 창을 껐어요. 기록의 ⋯ 메뉴에서 다시 켤 수 있어요', 3500); }
+  });
+}
+
 /* ---------- 하단 저작권 표시 ---------- */
-const APP_VERSION = 'v1.3';
+const APP_VERSION = 'v1.4';
 function footer() {
   return h('div', { class: 'foot' }, `오늘모아 ${APP_VERSION}`, h('br'), '© 2026 오늘모아 (writer-stopped). All rights reserved.');
 }
@@ -572,6 +655,7 @@ async function viewEnclosure(id) {
     gallery.push(h('div', { class: 'grid' }, list.map(([p, idx]) =>
       h('button', { class: 'tile', 'aria-label': `${dotDate(p.date)} 사진 보기`, onclick: () => openPhoto(enc, newest, idx) },
         h('img', { src: urlOf(p.thumb), alt: '', loading: 'lazy' }),
+        p.memo ? h('i', { class: 'memo-dot', title: '메모 있음' }, ic('note')) : null,
         h('span', null, `${Number(p.date.slice(5, 7))}/${Number(p.date.slice(8))}`)))));
   }
 
@@ -606,11 +690,16 @@ function streak(ps) {
   while (set.has(d)) { n++; d = shiftDays(d, -1); }
   return n;
 }
-function enclosureMenu(enc, count) {
+async function enclosureMenu(enc, count) {
+  const askOn = await shouldAskMemo();
   const s = sheet(
     h('h3', null, enc.name),
     h('div', { class: 'stack' },
       h('button', { class: 'btn', onclick: () => { s.close(); renameEnclosure(enc); } }, ic('edit'), '이름 바꾸기'),
+      h('button', { class: 'btn', onclick: async () => {
+        await DB.setMeta('askMemo', !askOn); s.close();
+        toast(askOn ? '촬영 후 메모 창을 껐어요' : '촬영 후 메모 창을 켰어요');
+      } }, ic('note'), askOn ? '촬영 후 메모 창 끄기' : '촬영 후 메모 창 켜기'),
       h('button', { class: 'btn danger', onclick: async () => {
         s.close();
         const ok = await askConfirm({
@@ -631,10 +720,11 @@ function enclosureMenu(enc, count) {
 }
 /* 사진 크게 보기: 좌우 버튼·스와이프로 넘기기, 날짜 수정, 삭제 */
 function openPhoto(enc, list, index) {
-  let i = index, url = null;
+  let i = index, url = null, dirty = false;
   const first = list[list.length - 1].date;
   const img = h('img', { class: 'big', alt: '' });
   const dateIn = h('input', { type: 'date', max: today() });
+  const mf = memoField('', recentMemos(list));
   const label = h('div');
   const prevBtn = h('button', { class: 'iconbtn', 'aria-label': '더 최근 사진', onclick: () => move(-1) }, ic('back'));
   const nextBtn = h('button', { class: 'iconbtn', 'aria-label': '더 예전 사진', onclick: () => move(1) }, ic('next'));
@@ -644,6 +734,7 @@ function openPhoto(enc, list, index) {
     url = URL.createObjectURL(p.blob);
     img.src = url;
     dateIn.value = p.date;
+    mf.set(p.memo || '');
     label.replaceChildren(dotDate(p.date), h('small', null, `${daysBetween(first, p.date) + 1}일째 · ${list.length - i} / ${list.length}`));
     prevBtn.disabled = i === 0;
     nextBtn.disabled = i === list.length - 1;
@@ -656,33 +747,43 @@ function openPhoto(enc, list, index) {
     const dx = e.changedTouches[0].clientX - sx; sx = null;
     if (Math.abs(dx) > 50) move(dx < 0 ? 1 : -1);
   });
-  const onKey = e => { if (e.key === 'ArrowLeft') move(-1); else if (e.key === 'ArrowRight') move(1); };
+  const onKey = e => {
+    if (e.target && (e.target.tagName === 'TEXTAREA' || e.target.tagName === 'INPUT')) return;
+    if (e.key === 'ArrowLeft') move(-1); else if (e.key === 'ArrowRight') move(1);
+  };
   document.addEventListener('keydown', onKey);
 
   const s = sheet(
     h('div', { class: 'viewer' }, img),
     h('div', { class: 'viewer-nav' }, prevBtn, label, nextBtn),
     h('label', { class: 'field' }, h('span', null, '촬영 날짜'), dateIn),
+    mf.el,
     h('div', { class: 'row' },
       h('button', { class: 'btn danger', onclick: async () => {
         const p = list[i];
         if (!(await askConfirm({ title: '이 사진을 삭제할까요?', message: `${dotDate(p.date)} 사진이 지워지고 되돌릴 수 없어요.`, okText: '삭제', danger: true }))) return;
         await DB.del('photos', p.id);
-        s.close(); toast('사진을 삭제했어요'); render();
+        dirty = true; s.close(); toast('사진을 삭제했어요');
       } }, ic('trash'), '삭제'),
       h('button', { class: 'btn primary', onclick: async () => {
         const p = list[i];
-        const d = dateIn.value;
+        const d = dateIn.value, m = mf.get();
         if (!DATE_RE.test(d) || d > today()) return toast('날짜를 확인해 주세요');
-        if (d === p.date) return s.close();
-        const clash = (await DB.photos(enc.id)).find(x => x.date === d && x.id !== p.id);
+        const dateChanged = d !== p.date, memoChanged = m !== (p.memo || '');
+        if (!dateChanged && !memoChanged) return s.close();
+        const clash = dateChanged ? (await DB.photos(enc.id)).find(x => x.date === d && x.id !== p.id) : null;
         if (clash && !(await askConfirm({ title: `${dotDate(d)}에 이미 사진이 있어요`, message: '그 날짜의 기존 사진을 지우고 이 사진으로 바꿀까요?', okText: '바꾸기', danger: true }))) return;
-        await DB.write('photos', st => { if (clash) st.delete(clash.id); st.put({ ...p, date: d }); });
-        s.close(); toast('날짜를 바꿨어요'); render();
-      } }, '날짜 저장')
+        const next = { ...p, date: d };
+        if (m) next.memo = m; else delete next.memo;
+        await DB.write('photos', st => { if (clash) st.delete(clash.id); st.put(next); });
+        dirty = true;
+        if (dateChanged) { s.close(); toast('저장했어요'); return; }   // 순서가 바뀌므로 목록을 새로 그림
+        list[i] = next;
+        toast('메모를 저장했어요');
+      } }, '저장')
     )
   );
-  s.onClose.push(() => { document.removeEventListener('keydown', onKey); if (url) URL.revokeObjectURL(url); });
+  s.onClose.push(() => { document.removeEventListener('keydown', onKey); if (url) URL.revokeObjectURL(url); if (dirty) render(); });
   show();
 }
 
@@ -713,7 +814,7 @@ async function importFiles(enc, input) {
 
   if (items.length === 1) {
     try {
-      const r = await savePhoto(enc.id, await processBlob(items[0].file), items[0].date);
+      const r = await savePhoto(enc.id, await processBlob(items[0].file), items[0].date, { memo: items[0].memo || '' });
       if (r === 'saved') { toast('사진을 저장했어요'); render(); }
     } catch (_) { toast('이 사진은 읽을 수 없어요'); }
     return;
@@ -769,7 +870,7 @@ function reviewDates(items, review, existing) {
         h('p', { class: 'sheet-msg' }, autoN
           ? `${autoN}장은 촬영 날짜를 자동으로 찾았어요. 아래 ${review.length}장은 날짜 정보가 없거나 겹쳐서 확인이 필요해요.`
           : '사진에 촬영 날짜 정보가 없어요. 각 사진의 날짜를 확인해 주세요.'),
-      single ? h('label', { class: 'field' }, h('span', null, '이 사진을 찍은 날짜'), review[0]._input, review[0]._warn)
+      single ? [h('label', { class: 'field' }, h('span', null, '이 사진을 찍은 날짜'), review[0]._input, review[0]._warn), (items[0]._memo = memoField('', [])).el]
         : h('div', { class: 'review-list' }, review.map(it => h('div', { class: 'review-item' },
             h('img', { src: urlOf(it.file), alt: '', loading: 'lazy' }), h('div', { class: 'rv' }, it._input, it._warn)))),
       h('div', { class: 'row' },
@@ -780,6 +881,7 @@ function reviewDates(items, review, existing) {
             if (!DATE_RE.test(d) || d > t) { it._input.focus(); toast('날짜를 확인해 주세요'); return; }
           }
           for (const it of review) it.date = it._input.value;
+          if (single && items[0]._memo) items[0].memo = items[0]._memo.get();
           finish(true);
         } }, single ? '저장' : `${items.length}장 저장`)));
     s.onClose.push(() => { if (!done) { done = true; res(false); } });
@@ -788,6 +890,11 @@ function reviewDates(items, review, existing) {
 }
 
 /* ---------- 카메라 (이전 사진 겹쳐 보기) ---------- */
+async function afterCameraSave(enc) {
+  await render();
+  if (await shouldAskMemo()) askMemoAfterSave(enc, lastSavedId);
+  else toast('오늘 사진을 저장했어요');
+}
 async function openCamera(enc) {
   const ps = await DB.photos(enc.id);
   const t = today();
@@ -820,7 +927,7 @@ async function openCamera(enc) {
     if (!f) return;
     try {
       const r = await savePhoto(enc.id, await processBlob(f), today());
-      if (r === 'saved') { close(); toast('오늘 사진을 저장했어요'); render(); }
+      if (r === 'saved') { close(); await afterCameraSave(enc); }
     } catch (_) { toast('사진을 저장하지 못했어요'); }
   } });
 
@@ -856,7 +963,7 @@ async function openCamera(enc) {
     try {
       const processed = await processSource(video, video.videoWidth, video.videoHeight);
       const r = await savePhoto(enc.id, processed, today());
-      if (r === 'saved') { close(); toast('오늘 사진을 저장했어요'); render(); return; }
+      if (r === 'saved') { close(); await afterCameraSave(enc); return; }
     } catch (e) { toast('저장하지 못했어요: ' + e.message); }
     shutter.disabled = false;
   }
@@ -916,7 +1023,7 @@ async function viewVideo(id) {
   const saved = (await DB.meta('videoOpts')) || {};
   let speed = SPEEDS.find(sp => sp.fps === saved.fps) || SPEEDS[1];
   const opt = {
-    date: saved.date ?? true, day: saved.day ?? true, name: saved.name ?? false,
+    date: saved.date ?? true, day: saved.day ?? true, name: saved.name ?? false, memo: saved.memo ?? false,
     ratio: RATIOS.some(r => r.k === saved.ratio) ? saved.ratio : 'orig',
     fit: FITS.some(f => f.k === saved.fit) ? saved.fit : 'contain'
   };
@@ -987,11 +1094,35 @@ async function viewVideo(id) {
     h('div', { class: 'chips' }, fitChips),
     mixHint,
     h('div', { class: 'section-t' }, '영상에 표시할 정보'),
-    h('div', { class: 'card' }, sw('date', '날짜'), sw('day', '며칠째인지 (예: 42일째)'), sw('name', '기록 이름')),
+    h('div', { class: 'card' }, sw('date', '날짜'), sw('day', '며칠째인지 (예: 42일째)'), sw('name', '기록 이름'), sw('memo', '메모 (메모 남긴 날부터 잠깐 표시)')),
     h('div', { style: 'margin-top:16px' }, makeBtn),
     h('p', { class: 'hint', style: 'text-align:center' }, '영상은 실제 길이만큼 시간이 걸려요. 만드는 동안 다른 앱으로 넘어가지 말고 기다려 주세요.'),
     out
   );
+}
+function wrapText(ctx, text, maxW, maxLines) {
+  const chars = [...String(text).replace(/\s+/g, ' ').trim()];
+  const rows = [];
+  let line = '';
+  for (let k = 0; k < chars.length; k++) {
+    const test = line + chars[k];
+    if (ctx.measureText(test).width > maxW && line) {
+      rows.push(line.trimEnd()); line = chars[k].trimStart();
+      if (rows.length === maxLines) {
+        let last = rows[maxLines - 1];
+        while (last && ctx.measureText(last + '…').width > maxW) last = last.slice(0, -1);
+        rows[maxLines - 1] = last + '…';
+        return rows;
+      }
+    } else line = test;
+  }
+  if (line) rows.push(line);
+  return rows.slice(0, maxLines);
+}
+function fillRound(ctx, x, y, w, hh, r) {
+  ctx.beginPath();
+  if (ctx.roundRect) ctx.roundRect(x, y, w, hh, r); else ctx.rect(x, y, w, hh);
+  ctx.fill();
 }
 async function renderTimelapse(enc, frames, firstDate, fps, opt, mime, onProgress, ctl, onCanvas) {
   let W, H;
@@ -1010,7 +1141,7 @@ async function renderTimelapse(enc, frames, firstDate, fps, opt, mime, onProgres
   const tall = opt.ratio === '9:16';
   const fam = '-apple-system,"Apple SD Gothic Neo","Noto Sans KR",sans-serif';
 
-  function draw(img, p) {
+  function draw(img, p, memo) {
     ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
     const iw = img.naturalWidth, ih = img.naturalHeight;
     const sc = opt.fit === 'cover' ? Math.max(W / iw, H / ih) : Math.min(W / iw, H / ih);
@@ -1025,9 +1156,25 @@ async function renderTimelapse(enc, frames, firstDate, fps, opt, mime, onProgres
     if (opt.day) lines.push([`600 ${Math.round(fs * 0.7)}px ${fam}`, `${daysBetween(firstDate, p.date) + 1}일째`]);
     let y = H - pad - (tall ? H * 0.14 : 0);   // 릴스·쇼츠 하단 버튼에 가리지 않게
     for (const [font, text] of lines.reverse()) { ctx.font = font; ctx.fillText(text, pad, y); y -= fs * 1.15; }
+    if (opt.memo && memo) {
+      const mfs = Math.round(fs * 0.6), lh = mfs * 1.38;
+      ctx.font = `600 ${mfs}px ${fam}`;
+      const rows = wrapText(ctx, memo, W - pad * 2 - mfs, 2);
+      const boxW = Math.min(W - pad * 2 + mfs * 0.5, Math.max(...rows.map(t => ctx.measureText(t).width)) + mfs);
+      const boxH = rows.length * lh + mfs * 0.55;
+      const bottom = y + fs * 0.05, top = bottom - boxH;
+      ctx.shadowBlur = 0; ctx.fillStyle = 'rgba(0,0,0,.5)';
+      fillRound(ctx, pad - mfs * 0.5, top, boxW, boxH, mfs * 0.45);
+      ctx.fillStyle = '#fff';
+      rows.forEach((t, k) => ctx.fillText(t, pad, top + mfs * 0.28 + lh * k + mfs));
+    }
     if (opt.name) { ctx.font = `bold ${Math.round(fs * 0.75)}px ${fam}`; ctx.fillText(enc.name, pad, pad + fs * 0.75 + (tall ? H * 0.06 : 0)); }
     ctx.restore();
   }
+  // 메모는 남긴 날부터 약 1.5초 동안 화면에 남김 (한 장만 보이면 읽을 수 없어서)
+  const holdN = Math.max(1, Math.ceil(1.5 * fps));
+  const memoAt = [];
+  { let cur = '', until = -1; frames.forEach((f, k) => { if (f.memo) { cur = f.memo; until = k + holdN - 1; } memoAt.push(k <= until ? cur : ''); }); }
 
   // 만드는 동안 화면 꺼짐 방지, 다른 앱으로 넘어가면 중단
   let wake = null;
@@ -1049,20 +1196,20 @@ async function renderTimelapse(enc, frames, firstDate, fps, opt, mime, onProgres
   let img = null, error = null;
   try {
     img = await loadImg(frames[0].blob);
-    draw(img, frames[0]);
+    draw(img, frames[0], memoAt[0]);
     rec.start(1000);
     await sleep(60);
     const dt = 1000 / fps;
     const t0 = performance.now();
     for (let i = 0; i < frames.length; i++) {
       checkStop();
-      if (i > 0) { const next = await loadImg(frames[i].blob); freeImg(img); img = next; draw(img, frames[i]); }
+      if (i > 0) { const next = await loadImg(frames[i].blob); freeImg(img); img = next; draw(img, frames[i], memoAt[i]); }
       onProgress((i + 1) / frames.length, `${i + 1} / ${frames.length}장`);
       const target = t0 + (i + 1) * dt;
       while (performance.now() < target) { checkStop(); await sleep(Math.min(40, target - performance.now())); }
     }
     const endT = performance.now() + 1500;   // 마지막 장면 1.5초 유지
-    while (performance.now() < endT) { checkStop(); draw(img, frames[frames.length - 1]); await sleep(100); }
+    while (performance.now() < endT) { checkStop(); draw(img, frames[frames.length - 1], memoAt[frames.length - 1]); await sleep(100); }
   } catch (e) { error = e; }
   finally {
     freeImg(img);
@@ -1194,7 +1341,7 @@ async function backup() {
       manifest.enclosures.push({ id: e.id, name: e.name, createdAt: e.createdAt });
       for (const p of await DB.photos(e.id)) {
         const file = `photos/${e.id}/${p.date}_${p.id}.jpg`;
-        manifest.photos.push({ id: p.id, encId: e.id, date: p.date, savedAt: p.savedAt, file });
+        manifest.photos.push({ id: p.id, encId: e.id, date: p.date, savedAt: p.savedAt, file, ...(p.memo ? { memo: p.memo } : {}) });
         entries.push({ name: file, blob: p.blob });
       }
     }
@@ -1250,7 +1397,9 @@ async function restore(input) {
         const jpg = new Blob([raw], { type: 'image/jpeg' });
         // 위치 정보가 섞인 파일만 다시 저장하고, 나머지는 원본 화질 그대로 복원
         const processed = (await hasExif(jpg)) ? await processBlob(jpg) : await thumbFor(jpg);
-        await DB.put('photos', { id: p.id, encId: p.encId, date: p.date, savedAt: Number(p.savedAt) || Date.now(), ...processed });
+        const rec = { id: p.id, encId: p.encId, date: p.date, savedAt: Number(p.savedAt) || Date.now(), ...processed };
+        if (typeof p.memo === 'string' && p.memo.trim()) rec.memo = p.memo.trim().slice(0, MEMO_MAX);
+        await DB.put('photos', rec);
         dates.add(p.date); added++;
       } catch (_) { failed++; }
     }
@@ -1286,7 +1435,16 @@ function viewGuide() {
         h('li', null, '이름은 기록을 연 뒤 ', h('b', null, '맨 위 제목(연필 아이콘)'), '을 누르면 언제든 바꿀 수 있어요.'),
         h('li', null, '기록을 지우려면 오른쪽 위 ⋯ 버튼을 눌러요. 지운 기록은 되돌릴 수 없어요.'))),
 
-    h('h2', null, '3. 매일 촬영 알림 받기'),
+    h('h2', null, '3. 사진에 메모 남기기'),
+    h('div', { class: 'card' },
+      h('ul', null,
+        h('li', null, '사진을 찍고 나면 메모 창이 떠요. "탈피 시작", "레이아웃 바꿈"처럼 짧게 남겨 두면 나중에 언제 무슨 일이 있었는지 한눈에 볼 수 있어요.'),
+        h('li', null, '지난 사진도 갤러리에서 사진을 눌러 메모를 쓰거나 고칠 수 있어요. 메모가 있는 사진에는 작은 메모 표시가 붙어요.'),
+        h('li', null, '자주 쓰는 말은 메모 칸 아래 버튼으로 한 번에 넣을 수 있어요.'),
+        h('li', null, '촬영 후 메모 창이 필요 없으면 기록의 ⋯ 메뉴에서 끌 수 있어요.'),
+        h('li', null, '타임랩스를 만들 때 "메모"를 켜면, 메모를 남긴 날부터 잠깐 영상에 함께 나와요.'))),
+
+    h('h2', null, '4. 매일 촬영 알림 받기'),
     h('div', { class: 'card' },
       h('p', null, '이 앱은 서버가 없어서 직접 알림을 보낼 수 없어요. 대신 폰에 기본으로 있는 앱으로 매일 알림을 받을 수 있어요.'),
       h('p', null, h('b', null, '방법 A. 미리 알림 앱 (추천)')),
@@ -1300,7 +1458,7 @@ function viewGuide() {
       h('p', null, h('b', null, '안드로이드')),
       h('p', null, '구글 캘린더나 시계 앱에서 "매일 반복" 알림을 만들면 돼요.')),
 
-    h('h2', null, '4. 타임랩스 잘 나오게 찍는 법'),
+    h('h2', null, '5. 타임랩스 잘 나오게 찍는 법'),
     h('div', { class: 'card' },
       h('ul', null,
         h('li', null, h('b', null, '같은 자리에서 찍기: '), '서는 위치를 테이프로 표시하거나 폰 거치대를 두면 좋아요.'),
@@ -1310,7 +1468,7 @@ function viewGuide() {
         h('li', null, h('b', null, '빠진 날: '), '찍지 못한 날은 건너뛰고 이어서 영상이 만들어져요.'),
         h('li', null, h('b', null, 'SNS에 올릴 때: '), '릴스나 쇼츠는 영상 비율을 "세로 9:16", 사진 맞춤을 "꽉 채우기"로 고르면 화면이 꽉 차요.'))),
 
-    h('h2', null, '5. 사진 보관과 개인정보'),
+    h('h2', null, '6. 사진 보관과 개인정보'),
     h('div', { class: 'card' },
       h('ul', null,
         h('li', null, '사진은 이 기기 안에만 저장되고, 어떤 서버로도 전송되지 않아요.'),
