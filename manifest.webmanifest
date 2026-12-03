@@ -1,0 +1,29 @@
+{
+  "name": "오늘모아 · 매일 한 장 사진 타임랩스",
+  "short_name": "오늘모아",
+  "description": "사육장, 화분, 반려동물 사진을 매일 한 장씩 모아 타임랩스 영상으로 만들어 주는 앱. 사진은 내 기기에만 저장됩니다.",
+  "lang": "ko",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f7f5f3",
+  "theme_color": "#f46b2a",
+  "icons": [
+    {
+      "src": "icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}
